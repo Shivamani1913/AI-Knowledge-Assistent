@@ -182,3 +182,53 @@ body {
 .chat-input-row .field {
   margin-bottom: 0;
 }
+
+.status-row {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.status-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.45rem;
+}
+
+.status-name {
+  font-size: 0.92rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-badge {
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.status-badge.working { background: #EEF1FB; color: var(--accent); }
+.status-badge.done { background: #E3F6F0; color: #14795F; }
+.status-badge.failed { background: #FBE9E7; color: var(--danger); }
+
+.progress-track {
+  height: 6px;
+  background: var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+
+.progress-fill.working { background: var(--accent); }
+.progress-fill.done { background: var(--assistant); }
+.progress-fill.failed { background: var(--danger); }

@@ -4,6 +4,25 @@ A full-stack .NET app where users upload documents, ask questions in a chat inte
 
 The AI runs fully locally and free using [Ollama](https://ollama.com), with no cloud account or API key needed. Because the AI layer is built on `Microsoft.Extensions.AI` abstractions, it can be pointed at Azure OpenAI, OpenAI, or any OpenAI-compatible endpoint by changing configuration.
 
+## Screenshots
+
+**Upload with live processing status** (pushed over SignalR)
+
+![Upload with live status](docs/screenshots/upload-status.png)
+
+**Grounded chat answer from an uploaded document**
+
+![Chat: What is Gen AI](docs/screenshots/chat-what-is-gen-ai.png)
+
+**Streaming answers with a conversation history**
+
+![Chat: types of Generative AI](docs/screenshots/chat-types-of-gen-ai-1.png)
+
+![Chat: types of Generative AI, continued](docs/screenshots/chat-types-of-gen-ai-2.png)
+
+**Behind the scenes:** the API log while a document is processed, showing chunks and their embeddings being saved with EF Core
+
+![API log during document processing](docs/screenshots/terminal-log.png)
 ## Features
 
 - **Authentication**: ASP.NET Core Identity with roles (Admin / User) and JWT bearer tokens
@@ -85,3 +104,4 @@ ASP.NET Core 9, Blazor Server, SignalR, EF Core 9, SQL Server, ASP.NET Core Iden
 - The processing queue is in-memory, so queued items are lost on restart
 - The JWT is stored in browser `localStorage`
 - Planned: admin analytics dashboard, admin-only processing hub, document deletion, public deployment
+

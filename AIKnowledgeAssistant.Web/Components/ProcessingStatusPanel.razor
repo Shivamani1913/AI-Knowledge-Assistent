@@ -1,0 +1,149 @@
+@inject AIKnowledgeAssistant.Web.Services.AuthState AuthState
+@inject HttpClient Http
+@using Microsoft.AspNetCore.SignalR.Client
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+@using System.Text.Json
+@implements IAsyncDisposable
+
+<div style="margin-top: 1.5rem;">
+    <h5 style="margin-bottom: 0.5rem;">Processing status <span class="muted-text">(live)</span></h5>
+
+    @if (items.Count == 0)
+    {
+        <p class="muted-text">No activity yet. Upload a document and its progress will appear here.</p>
+    }
+
+    @foreach (var item in items.Values.OrderByDescending(i => i.LastUpdate))
+    {
+        <div class="status-row">
+            <div class="status-row-head">
+                <span class="status-name">@item.Name</span>
+                <span class="status-badge @item.BadgeClass">@item.Status</span>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill @item.BadgeClass" style="width: @(item.Percent)%"></div>
+            </div>
+            @if (!string.IsNullOrEmpty(item.Detail))
+            {
+                <div class="error-text">@item.Detail</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private HubConnection? hubConnection;
+    private readonly Dictionary<Guid, StatusItem> items = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> names = new();
+
+    private class StatusItem
+    {
+        public string Name { get; set; } = "";
+        public string Status { get; set; } = "";
+        public string? Detail { get; set; }
+        public DateTimeOffset LastUpdate { get; set; }
+
+        public int Percent => Status switch
+        {
+            "Queued" => 10,
+            "Extracting" => 30,
+            "Chunking" => 55,
+            "Embedding" => 80,
+            "Completed" => 100,
+            "Failed" => 100,
+            _ => 0
+        };
+
+        public string BadgeClass => Status switch
+        {
+            "Completed" => "done",
+            "Failed" => "failed",
+            _ => "working"
+        };
+    }
+
+    private class DocInfo
+    {
+        public string? fileName { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        hubConnection = new HubConnectionBuilder()
+            .WithUrl("http://localhost:5184/hubs/processing", options =>
+            {
+                options.AccessTokenProvider = () => Task.FromResult(AuthState.Token);
+            })
+            .WithAutomaticReconnect()
+            .Build();
+
+        hubConnection.On<JsonElement>("DocumentStatusChanged", async (e) =>
+        {
+            var id = e.GetProperty("documentId").GetGuid();
+            var status = e.GetProperty("status").GetString() ?? "";
+            string? detail = e.TryGetProperty("detail", out var d) && d.ValueKind == JsonValueKind.String
+                ? d.GetString()
+                : null;
+
+            var name = await LookupName(id);
+
+            await InvokeAsync(() =>
+            {
+                if (!items.TryGetValue(id, out var item))
+                {
+                    item = new StatusItem { Name = name };
+                    items[id] = item;
+                }
+
+                item.Status = status;
+                item.Detail = detail;
+                item.LastUpdate = DateTimeOffset.UtcNow;
+                StateHasChanged();
+            });
+        });
+
+        await hubConnection.StartAsync();
+    }
+
+    private async Task<string> LookupName(Guid id)
+    {
+        if (names.TryGetValue(id, out var cached))
+        {
+            return cached;
+        }
+
+        var name = "Document " + id.ToString()[..8];
+
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, $"/api/Documents/{id}");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AuthState.Token);
+            var response = await Http.SendAsync(request);
+
+            if (response.IsSuccessStatusCode)
+            {
+                var doc = await response.Content.ReadFromJsonAsync<DocInfo>();
+                if (!string.IsNullOrEmpty(doc?.fileName))
+                {
+                    name = doc.fileName;
+                }
+            }
+        }
+        catch
+        {
+            // fall back to the short id
+        }
+
+        names[id] = name;
+        return name;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection is not null)
+        {
+            await hubConnection.DisposeAsync();
+        }
+    }
+}
