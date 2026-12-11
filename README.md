@@ -1,89 +1,87 @@
 # AI Knowledge Assistant
 
-A full-stack .NET application where users upload organization documents, ask questions in a chat interface, and receive grounded, cited answers. Admins get live document-processing status pushed in real time via SignalR.
+A full-stack .NET app where users upload documents, ask questions in a chat interface, and get answers grounded in those documents, with sources cited. Answers stream in live over SignalR, and document processing status is pushed to the client in real time.
 
-Built to demonstrate a production-style RAG (Retrieval-Augmented Generation) architecture using ASP.NET Core, EF Core, JWT authentication, and SignalR — with AI integration (Azure OpenAI / local Ollama) layered on top of a clean, testable domain model.
+The AI runs fully locally and free using [Ollama](https://ollama.com), with no cloud account or API key needed. Because the AI layer is built on `Microsoft.Extensions.AI` abstractions, it can be pointed at Azure OpenAI, OpenAI, or any OpenAI-compatible endpoint by changing configuration.
+
+## Features
+
+- **Authentication**: ASP.NET Core Identity with roles (Admin / User) and JWT bearer tokens
+- **Document upload**: PDF, DOCX, and TXT files, with text extraction and chunking
+- **Async processing**: uploads return immediately; a background worker extracts, chunks, and embeds each document
+- **Live status**: SignalR pushes processing progress (Queued, Extracting, Chunking, Embedding, Completed or Failed) in real time
+- **RAG pipeline**: each chunk is embedded locally, the question is embedded at query time, and the top chunks are retrieved by cosine similarity and sent to the model as context
+- **Streaming chat**: answer tokens stream to the browser over a SignalR hub, with source citations
+- **Blazor Server UI**: login, upload, and chat pages
 
 ## Architecture
 
-\\\
-Blazor / React Client
+Blazor Server UI (login / upload / chat)
+        | HTTP + SignalR (JWT)
+ASP.NET Core Web API
+  |- Controllers: Auth, Documents, Chat
+  |- Hubs: ProcessingHub (status), ChatHub (streaming answers)
+  |- Background worker (Channel<Guid> queue)
         |
-   ASP.NET Core Web API (Controllers + SignalR Hubs)
-        |
-   +----+----------------------+
-   |                           |
-EF Core (SQL Server)     Background Worker (Channel<T> queue)
-   |                           |
-Identity + Roles + JWT    Document text extraction -> chunking -> embeddings -> vector index
-                                |
-                          RAG Service -> Chat completion with cited sources
-\\\
+  +-----+------------------------------+
+  | |
+EF Core + SQL Server Ollama (local)
+Users, roles, documents, - llama3.2: chat completion
+chunks + embeddings - nomic-embed-text: embeddings
 
-**Projects:**
-- \AIKnowledgeAssistant.Core\ — domain entities, enums, and interfaces (no external dependencies)
-- \AIKnowledgeAssistant.Infrastructure\ — EF Core DbContext, document processing (extraction, chunking), AI/search implementations
-- \AIKnowledgeAssistant.Api\ — ASP.NET Core Web API: auth, controllers, SignalR hubs, background processing
-- \AIKnowledgeAssistant.Web\ — Blazor front end (chat UI, upload UI, admin dashboard)
 
-## Features Implemented So Far
+**Projects**
 
-- **Authentication**: ASP.NET Core Identity with role-based authorization (Admin/User), JWT bearer tokens
-- **Document upload**: multipart file upload, text extraction from PDF/DOCX/TXT, chunking
-- **Async processing pipeline**: uploads are queued (\Channel<Guid>\) and processed by a background worker, not blocking the request
-- **Live status updates**: SignalR pushes real-time processing status (Queued -> Extracting -> Chunking -> Completed/Failed) to connected clients
-- **RAG pipeline** *(in progress)*: document chunk embeddings + vector retrieval + grounded chat completion with source citations
-
-## Tech Stack
-
-| Layer | Technology |
+| Project | Purpose |
 |---|---|
-| Backend | ASP.NET Core 9 Web API |
-| Auth | ASP.NET Core Identity + Roles + JWT Bearer |
-| Database | SQL Server (LocalDB for local dev) + EF Core migrations |
-| Real-time | SignalR |
-| AI / RAG | Azure OpenAI or local Ollama models (pluggable via \Microsoft.Extensions.AI\ abstractions) |
-| Frontend | Blazor Server |
+| `AIKnowledgeAssistant.Core` | Entities, enums, interfaces (no external dependencies) |
+| `AIKnowledgeAssistant.Infrastructure` | EF Core DbContext, text extraction, chunking, RAG service |
+| `AIKnowledgeAssistant.Api` | Web API, SignalR hubs, auth, background worker |
+| `AIKnowledgeAssistant.Web` | Blazor Server front end |
 
-## Getting Started
+## How the RAG flow works
 
-### Prerequisites
+1. A user uploads a file and the API returns `202 Accepted` immediately.
+2. The background worker extracts the text, splits it into overlapping chunks, and generates an embedding for each chunk with Ollama. Chunks and embeddings are stored in SQL Server, and status updates are pushed over SignalR.
+3. When the user asks a question, it is embedded and compared against all stored chunks using cosine similarity. The top 5 chunks become the context for the model.
+4. The model is instructed to answer only from that context, and the answer streams back token by token with citations.
+
+## Running locally
+
+**Prerequisites**
 - .NET 9 SDK
-- SQL Server LocalDB (ships with Visual Studio) or a Docker-hosted SQL Server
-- (Optional, for AI features) An OpenAI API key or a local [Ollama](https://ollama.com) install
+- SQL Server LocalDB (included with Visual Studio) or another SQL Server instance
+- [Ollama](https://ollama.com/download)
 
-### Setup
+**Setup**
 
-1. Clone the repo:
-   \\\
-   git clone https://github.com/Shivamani1913/AI-Knowledge-Assistent.git
-   cd AI-Knowledge-Assistent
-   \\\
+git clone https://github.com/Shivamani1913/AI-Knowledge-Assistent.git
+cd AI-Knowledge-Assistent
 
-2. Apply database migrations:
-   \\\
-   dotnet ef database update --project AIKnowledgeAssistant.Infrastructure --startup-project AIKnowledgeAssistant.Api
-   \\\
+ollama pull llama3.2
+ollama pull nomic-embed-text
 
-3. Run the API:
-   \\\
-   dotnet run --project AIKnowledgeAssistant.Api
-   \\\
+dotnet ef database update --project AIKnowledgeAssistant.Infrastructure --startup-project AIKnowledgeAssistant.Api
 
-4. Open Swagger at \http://localhost:<port>/swagger\ to register a user, log in, and try the upload endpoint.
 
-## Design Notes
+**Run** (two terminals)
 
-- **Clean separation of concerns**: \Core\ has zero external dependencies, so the domain model can be tested in isolation and swapped between different infrastructure implementations (e.g., different vector stores) without touching business logic.
-- **Async-first processing**: uploads return immediately; a background worker handles extraction, chunking, and (eventually) embedding/indexing, broadcasting progress over SignalR rather than making the client poll.
-- **Provider-agnostic AI layer**: designed around \Microsoft.Extensions.AI\'s \IChatClient\/\IEmbeddingGenerator\ abstractions, so the underlying model provider (Azure OpenAI, OpenAI, or a local Ollama model) can be swapped without changing the RAG service logic.
+dotnet run --project AIKnowledgeAssistant.Api # http://localhost:5184 (Swagger at /swagger)
+dotnet run --project AIKnowledgeAssistant.Web # http://localhost:5063
 
-## Roadmap
 
-- [x] Auth (Identity + JWT + roles)
-- [x] Document upload + async text extraction/chunking
-- [x] Live SignalR processing status
-- [ ] Vector embeddings + retrieval (local index or Azure AI Search)
-- [ ] RAG chat with streamed, cited answers
-- [ ] Admin analytics dashboard
-- [ ] .NET Aspire orchestration
+Open `http://localhost:5063/login`. If you have no account yet, register one through Swagger at `POST /api/Auth/register`, then log in, upload a document, and open the Chat page.
+
+> Responses can take a while on CPU-only machines, since the model runs locally.
+
+## Tech stack
+
+ASP.NET Core 9, Blazor Server, SignalR, EF Core 9, SQL Server, ASP.NET Core Identity, JWT, Microsoft.Extensions.AI, Ollama (llama3.2, nomic-embed-text), PdfPig, OpenXML SDK
+
+## Known limitations and next steps
+
+- Retrieval is not yet filtered per user, so all uploaded documents are searchable by any logged-in user
+- Vector search is brute-force cosine similarity in memory, which is fine for demo-scale data but would move to a vector index (for example Azure AI Search or pgvector) for production
+- The processing queue is in-memory, so queued items are lost on restart
+- The JWT is stored in browser `localStorage`
+- Planned: admin analytics dashboard, admin-only processing hub, document deletion, public deployment
